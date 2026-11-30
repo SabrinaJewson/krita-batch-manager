@@ -55,7 +55,7 @@ class Any:
 		return Str(self.value, path=self.path)
 
 	def int(self) -> "Int":
-		if not isinstance(self.value, int):
+		if not isinstance(self.value, int) or isinstance(self.value, bool):
 			self.error("expected integer")
 		return Int(self.value, path=self.path)
 
