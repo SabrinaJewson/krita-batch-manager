@@ -415,14 +415,9 @@ class Driver:
 		for shape in shapes:
 			shape.setTransformation(shape.transformation() * scale)  # type: ignore[operator]
 
-		shapes_bounding_box = None
-		for shape in shapes:
-			bounding_box = shape.boundingBox()
-			if shapes_bounding_box is None:
-				shapes_bounding_box = bounding_box
-			else:
-				shapes_bounding_box = shapes_bounding_box.united(bounding_box)
-		assert shapes_bounding_box is not None
+		shapes_bounding_box = shapes[0].boundingBox()
+		for shape in shapes[1:]:
+			shapes_bounding_box = shapes_bounding_box.united(shape.boundingBox())
 
 		# Find the centre of the canvas in points.
 		# The documentation for these methods is very confusing. AFAICT:
