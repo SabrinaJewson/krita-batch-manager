@@ -240,7 +240,7 @@ class Widget(QWidget):
 					[
 						f
 						for f in os.listdir(self.current_dir)
-						if Path(f).suffix in image_formats
+						if Path(f).suffix.lower() in image_formats
 					],
 					key=lambda s: s.lower(),
 				)
@@ -749,6 +749,7 @@ image_formats: list[str] = [
 	".png",
 	".psd",
 	".tiff",
+	".tif",
 	".webp",
 ]
 
