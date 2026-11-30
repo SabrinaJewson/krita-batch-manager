@@ -10,9 +10,9 @@ from pathlib import Path
 
 import krita
 from krita import Krita
-from PyQt5.QtCore import QPoint, Qt, pyqtSignal, qInfo, qWarning
-from PyQt5.QtGui import QMouseEvent
-from PyQt5.QtWidgets import (
+
+from . import async_hack, json_cursor
+from .qt import (
 	QAbstractItemView,
 	QCheckBox,
 	QComboBox,
@@ -27,14 +27,18 @@ from PyQt5.QtWidgets import (
 	QListWidgetItem,
 	QMenu,
 	QMessageBox,
+	QMouseEvent,
+	QPoint,
 	QPushButton,
 	QSpinBox,
+	Qt,
 	QToolButton,
 	QVBoxLayout,
 	QWidget,
+	pyqtSignal,
+	qInfo,
+	qWarning,
 )
-
-from . import async_hack, json_cursor
 
 
 class Format(Enum):
@@ -159,9 +163,11 @@ class Widget(QWidget):
 		self.file_list = QListWidget()
 		self.file_list.setSortingEnabled(True)
 		self.file_list.itemDoubleClicked.connect(self.open_file)
-		self.file_list.setContextMenuPolicy(Qt.CustomContextMenu)
+		self.file_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 		self.file_list.customContextMenuRequested.connect(self.show_context_menu)
-		self.file_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+		self.file_list.setSelectionMode(
+			QAbstractItemView.SelectionMode.ExtendedSelection
+		)
 		layout.addWidget(self.file_list, 1)
 
 		export_layout = QHBoxLayout()
@@ -244,7 +250,7 @@ class Widget(QWidget):
 
 			for fname in files:
 				item = QListWidgetItem(fname)
-				item.setData(Qt.UserRole, self.current_dir / fname)
+				item.setData(Qt.ItemDataRole.UserRole, self.current_dir / fname)
 				self.file_list.addItem(item)
 
 				if self.current_dir / fname == active_file_name:
@@ -282,7 +288,7 @@ class Widget(QWidget):
 
 	def show_context_menu(self, position: QPoint) -> None:
 		items = self.file_list.selectedItems()
-		file_paths: list[Path] = [item.data(Qt.UserRole) for item in items]
+		file_paths: list[Path] = [item.data(Qt.ItemDataRole.UserRole) for item in items]
 		if not file_paths:
 			return
 
@@ -294,7 +300,7 @@ class Widget(QWidget):
 		distribute_action = menu.addAction("Copy current layer to file(s)")
 		export_action.setEnabled(bool(self.export_path_edit.text().strip()))
 
-		action = menu.exec_(self.file_list.mapToGlobal(position))
+		action = menu.exec(self.file_list.mapToGlobal(position))
 		if action == open_action:
 			self.open_file(items[0])
 		elif action == delete_action:
@@ -310,7 +316,7 @@ class Widget(QWidget):
 		if (win := self.kr.activeWindow()) is None:
 			qWarning("no active window")
 			return
-		target_path = str(item.data(Qt.UserRole))
+		target_path = str(item.data(Qt.ItemDataRole.UserRole))
 		doc, _, _ = self.open_or_reuse(target_path)
 		try:
 			v = next(v for v in win.views() if v.document() == doc)
@@ -377,12 +383,14 @@ class Widget(QWidget):
 		file_layer = QCheckBox()
 		layout.addRow("Import as file layer:", file_layer)
 
-		buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+		buttons = QDialogButtonBox(
+			QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+		)
 		buttons.accepted.connect(options_dialog.accept)
 		buttons.rejected.connect(options_dialog.reject)
 		layout.addRow(buttons)
 
-		if options_dialog.exec_() != QDialog.Accepted:
+		if options_dialog.exec() != QDialog.DialogCode.Accepted:
 			return
 
 		imported = 0
@@ -509,7 +517,7 @@ class Widget(QWidget):
 		for i in range(self.file_list.count()):
 			item = self.file_list.item(i)
 			assert item is not None
-			files.append(item.data(Qt.UserRole))
+			files.append(item.data(Qt.ItemDataRole.UserRole))
 		return files
 
 	def export_files(self, src_paths: list[Path], force: bool = False) -> None:
@@ -607,9 +615,9 @@ class Widget(QWidget):
 				self,
 				"Confirm Delete",
 				f"Delete {', '.join(file_path.name for file_path in file_paths)}?",
-				QMessageBox.Yes | QMessageBox.No,
+				QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
 			)
-			!= QMessageBox.Yes
+			!= QMessageBox.StandardButton.Yes
 		):
 			return
 
@@ -680,12 +688,15 @@ class Widget(QWidget):
 		webp_method.setValue(settings.webp_method)
 		layout.addRow("WebP Compression:", webp_method)
 
-		buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+		buttons = QDialogButtonBox(
+			QDialogButtonBox.StandardButton.Save
+			| QDialogButtonBox.StandardButton.Cancel
+		)
 		buttons.accepted.connect(dialog.accept)
 		buttons.rejected.connect(dialog.reject)
 		layout.addRow(buttons)
 
-		if dialog.exec_() == QDialog.Accepted:
+		if dialog.exec() == QDialog.DialogCode.Accepted:
 			settings.format = format_combo.currentData()
 			settings.png_compression = png_compression.value()
 			settings.oxipng = oxipng.isChecked()
@@ -746,7 +757,10 @@ class PushButtonCaptureAlt(QPushButton):
 	clicked_alt = pyqtSignal()
 
 	def mousePressEvent(self, e: QMouseEvent) -> None:
-		if bool(e.modifiers() & Qt.ShiftModifier) or e.button() == Qt.MiddleButton:
+		if (
+			bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+			or e.button() == Qt.MouseButton.MiddleButton
+		):
 			self.clicked_alt.emit()
 			return
 		super().mousePressEvent(e)

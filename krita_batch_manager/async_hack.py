@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from threading import Thread
 from typing import Any, Coroutine, Generator, Literal, Never, Self, Tuple
 
-from PyQt5.QtCore import QObject, pyqtSignal, qCritical
+from .qt import QObject, pyqtSignal, qCritical
 
 loop = asyncio.new_event_loop()
 

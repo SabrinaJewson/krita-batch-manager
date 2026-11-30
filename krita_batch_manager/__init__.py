@@ -4,9 +4,9 @@ import sys
 
 import krita
 from krita import Krita
-from PyQt5.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from . import docker, open_rucksack
+from .qt import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 
 class DockWidget(krita.DockWidget):

@@ -9,36 +9,36 @@ from pathlib import Path
 
 import krita
 from krita import Krita
-from PyQt5.QtCore import QPoint, QPointF, Qt, QTimer, pyqtSignal, qInfo, qWarning
-from PyQt5.QtGui import (
+
+from . import rucksack
+from .qt import (
+	QDialog,
+	QHBoxLayout,
 	QKeyEvent,
+	QLabel,
+	QLineEdit,
+	QMainWindow,
+	QMdiArea,
+	QMenu,
 	QMouseEvent,
 	QPainter,
 	QPaintEvent,
 	QPalette,
-	QTransform,
-)
-from PyQt5.QtWidgets import (
-	QApplication,
-	QDialog,
-	QDockWidget,
-	QHBoxLayout,
-	QLabel,
-	QLineEdit,
-	QMainWindow,
-	QMenu,
-	QOpenGLWidget,
+	QPoint,
+	QPointF,
 	QPushButton,
 	QStyle,
 	QStyleOption,
-	QTabWidget,
-	QTextEdit,
+	Qt,
+	QTimer,
 	QToolButton,
+	QTransform,
 	QVBoxLayout,
 	QWidget,
+	pyqtSignal,
+	qInfo,
+	qWarning,
 )
-
-from . import rucksack
 from .rucksack import Rucksack
 
 
@@ -66,6 +66,7 @@ class Driver:
 	possible_saves: list[tuple[rucksack.ItemData, bool]]
 
 	dialog: Dialog
+	focus_canvas_on_close: bool = False
 
 	def __init__(self, kr: Krita) -> None:
 		super().__init__()
@@ -132,23 +133,11 @@ class Driver:
 				t = shape.absoluteTransformation()
 				try:
 					shape.setTransformation(t)
-					svg = shape.toSvg()
+					svg = shape.toSvg(prependStyles=True, stripTextMode=False)
 				finally:
 					shape.setTransformation(old_transform)
 
-				shape_is_text = shape.type() == "KoSvgTextShapeID"
-				# For some reason, `toSvg()` ignores text transforms. So we do it manually.
-				# Note that this still doesn’t fix the case of text inside groups.
-				# See: https://bugs.kde.org/show_bug.cgi?id=508361
-				if shape_is_text:
-					prefix = "<text "
-					assert svg.startswith(prefix)
-					new_svg = f'{prefix}transform="matrix('
-					new_svg += f"{t.m11()} {t.m12()} "
-					new_svg += f"{t.m21()} {t.m22()} "
-					new_svg += f"{t.m31()} {t.m32()}"
-					svg = new_svg + ')" ' + svg[len(prefix) :]
-				is_text = not shapes_svg and shape_is_text
+				is_text = not shapes_svg and shape.type() == "KoSvgTextShapeID"
 				shapes_svg += svg
 		self.possible_saves.append(
 			(rucksack.Vector(shapes_svg, is_text=False), bool(shapes_svg))
@@ -173,6 +162,8 @@ class Driver:
 		self.dialog.refresh.connect(self.on_refresh)
 		self.dialog.chosen.connect(self.on_chosen)
 		self.dialog.exec()
+		if self.focus_canvas_on_close:
+			self.focus_canvas()
 
 	def update_item_list(self) -> None:
 		local_items = self.local.items if self.local is not None else []
@@ -405,7 +396,16 @@ class Driver:
 			node = new_node
 		self.doc.setActiveNode(node)
 
-		shapes = node.addShapesFromSvg(f"<svg>{svg}</svg>")
+		shapes = node.addShapesFromSvg(
+			'<svg xmlns="http://www.w3.org/2000/svg"'
+			' xmlns:xlink="http://www.w3.org/1999/xlink"'
+			' xmlns:krita="http://krita.org/namespaces/svg/krita"'
+			' xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd">'
+			f"{svg}</svg>"
+		)
+		if not shapes:
+			self.error("could not insert SVG")
+			return
 
 		# In `addShapesFromSvg`, Krita will automatically undo the effects of DPI, treating those
 		# coordinates as pixels. But we want to treat them as points, so we redo the effect.
@@ -433,7 +433,10 @@ class Driver:
 			self.view.flakeToCanvasTransform().inverted()[0]
 			* self.view.flakeToDocumentTransform()  # type: ignore[operator]
 		)
-		canvas = unwrap(unwrap(self.qwin.centralWidget()).findChild(QOpenGLWidget))
+		canvas = find_canvas_widget(self.qwin)
+		if canvas is None:
+			self.error("could not find canvas widget")
+			return
 		centre = t.map(QPointF(canvas.width(), canvas.height()) / 2)
 
 		# Centre the shapes to the centre of the canvas.
@@ -457,23 +460,16 @@ class Driver:
 			shape.select()
 
 		if is_text:
-			# Open the “Edit Text” popup.
+			# A text shape is selected, so this enters edit mode and selects it all.
 			unwrap(self.kr.action("SvgTextTool")).trigger()
-			tool_docker = unwrap(self.qwin.findChild(QDockWidget, "sharedtooldocker"))
-			unwrap(tool_docker.findChild(QPushButton)).click()
-			QApplication.processEvents()  # wait for the window to open
+			if self.dialog.isVisible():
+				self.focus_canvas_on_close = True
+			else:
+				self.focus_canvas()
 
-			# Find the newly-created window, enter “Rich text” mode and focus the text field
-			edit_text_win = QApplication.activeWindow()
-			tabs = unwrap(edit_text_win.findChild(QTabWidget))
-			tabs.setCurrentIndex(0)
-			unwrap(tabs.widget(0).findChild(QTextEdit)).setFocus()
-
-			# Select the contents of the text field by going through Edit → Select all.
-			edit_menu = unwrap(edit_text_win.findChild(QMenu, "edit"))
-			next(
-				a for a in edit_menu.actions() if a.objectName() == "edit_select_all"
-			).trigger()
+	def focus_canvas(self) -> None:
+		if (canvas := find_canvas_widget(self.qwin)) is not None:
+			canvas.setFocus()
 
 	def error(self, msg: str) -> None:
 		qWarning(msg)
@@ -727,7 +723,7 @@ class Entry(QWidget):
 		self.layout_.addWidget(self.icon)
 
 		self.label = QLabel()
-		self.label.setTextFormat(Qt.RichText)
+		self.label.setTextFormat(Qt.TextFormat.RichText)
 		self.layout_.addWidget(self.label, 1)
 
 		self.is_global_button = QToolButton()
@@ -739,10 +735,10 @@ class Entry(QWidget):
 		self.update_global_button()
 		self.layout_.addWidget(self.is_global_button)
 
-		color = self.palette().color(QPalette.Base)
+		color = self.palette().color(QPalette.ColorRole.Base)
 		self.setStyleSheet(f"Entry:hover {{ background: {color.name()} }}")
 
-		self.setContextMenuPolicy(Qt.CustomContextMenu)
+		self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 		self.customContextMenuRequested.connect(self.show_context_menu)
 
 		self.setLayout(self.layout_)
@@ -825,7 +821,7 @@ class Entry(QWidget):
 			save_actions.append(action)
 			action.setEnabled(enabled)
 
-		action = menu.exec_(self.mapToGlobal(position))
+		action = menu.exec(self.mapToGlobal(position))
 		if action == use_action:
 			self.chosen.emit(False)
 		elif action == use_linger_action:
@@ -897,14 +893,16 @@ class Entry(QWidget):
 		opt = QStyleOption()
 		opt.initFrom(self)
 		p = QPainter(self)
-		self.style().drawPrimitive(QStyle.PE_Widget, opt, p, self)
+		self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, opt, p, self)
 
 	def mousePressEvent(self, event: QMouseEvent) -> None:
 		if isinstance(self.label, QLabel):
-			if event.button() == Qt.LeftButton:
-				self.chosen.emit(bool(event.modifiers() & Qt.ShiftModifier))
+			if event.button() == Qt.MouseButton.LeftButton:
+				self.chosen.emit(
+					bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+				)
 				return
-			elif event.button() == Qt.MiddleButton:
+			elif event.button() == Qt.MouseButton.MiddleButton:
 				self.chosen.emit(True)
 				return
 		super().mousePressEvent(event)
@@ -926,7 +924,7 @@ class LineEditCaptureEscape(QLineEdit):
 
 	def keyPressEvent(self, e: QKeyEvent):
 		self.num_pressed += 1
-		if e.key() == Qt.Key_Escape:
+		if e.key() == Qt.Key.Key_Escape:
 			self.escape.emit()
 		else:
 			super().keyPressEvent(e)
@@ -934,6 +932,31 @@ class LineEditCaptureEscape(QLineEdit):
 	def keyReleaseEvent(self, e: QKeyEvent):
 		self.num_pressed = max(self.num_pressed - 1, 0)
 		super().keyReleaseEvent(e)
+
+
+def find_canvas_widget(qwin: QMainWindow) -> QWidget | None:
+	roots: list[QWidget] = []
+	if (mdi_area := qwin.findChild(QMdiArea)) is not None:
+		if (sub := mdi_area.activeSubWindow()) is not None:
+			roots.append(sub)
+	if (central := qwin.centralWidget()) is not None:
+		roots.append(central)
+
+	for root in roots:
+		fallback: QWidget | None = None
+		for child in root.findChildren(QWidget):
+			meta = child.metaObject()
+			if (
+				meta is not None
+				and meta.className() in ("KisOpenGLCanvas2", "KisQPainterCanvas")
+			) or child.inherits("QOpenGLWidget"):
+				if child.isVisible():
+					return child
+				if fallback is None:
+					fallback = child
+		if fallback is not None:
+			return fallback
+	return None
 
 
 def unwrap[T](val: T | None) -> T:
