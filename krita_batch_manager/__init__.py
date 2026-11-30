@@ -10,7 +10,7 @@ from .qt import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 
 class DockWidget(krita.DockWidget):
-	w: docker.Widget | None
+	w: docker.Widget | None = None
 	kr: Krita
 	reload_btn: QPushButton
 	close_btn: QPushButton
