@@ -642,7 +642,7 @@ class Widget(QWidget):
 		)
 		if not ok or not new_name:
 			return
-		new_path = self.current_dir / f"{new_name.removesuffix('.kra')}.kra"
+		new_path = self.current_dir / (new_name + file_path.suffix)
 		try:
 			if new_path.exists():
 				raise Exception("target already exists")
