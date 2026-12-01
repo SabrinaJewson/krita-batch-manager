@@ -174,7 +174,7 @@ class Widget(QWidget):
 
 		self.export_path_edit = QLineEdit()
 		self.export_path_edit.setPlaceholderText("Export to…")
-		self.export_path_edit.textChanged.connect(self.update_export_state)
+		self.export_path_edit.editingFinished.connect(self.update_export_state)
 		browse_btn = QPushButton()
 		browse_btn.setIcon(self.kr.icon("folder"))
 		browse_btn.setFixedWidth(30)
