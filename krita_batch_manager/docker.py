@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import assert_never
 
 import krita
 from krita import Krita
@@ -53,6 +54,7 @@ class Format(Enum):
 			return "WebP (Lossless)"
 		elif self == Format.WEBP_LOSSY:
 			return "WebP (Lossy)"
+		assert_never(self)
 
 
 @dataclass
