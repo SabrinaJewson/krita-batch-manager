@@ -3,6 +3,7 @@ from __future__ import annotations
 import enum
 import errno
 import html
+import re
 import shutil
 from enum import Enum
 from pathlib import Path
@@ -125,7 +126,7 @@ class Driver:
 		shapes_svg = ""
 		is_text = False
 		if isinstance(active_node, krita.VectorLayer):
-			for shape in active_node.shapes():
+			for i, shape in enumerate(active_node.shapes()):
 				if not shape.isSelected():
 					continue
 
@@ -138,7 +139,7 @@ class Driver:
 					shape.setTransformation(old_transform)
 
 				is_text = not shapes_svg and shape.type() == "KoSvgTextShapeID"
-				shapes_svg += svg
+				shapes_svg += prefix_svg_ids(svg, f"s{i}")
 		self.possible_saves.append(
 			(rucksack.Vector(shapes_svg, is_text=False), bool(shapes_svg))
 		)
@@ -493,6 +494,39 @@ def node_kind_of_node(node: krita.Node) -> rucksack.NodeKind:
 	if isinstance(node, krita.TransparencyMask):
 		return rucksack.NodeKind.MASK_TRANSPARENCY
 	return rucksack.NodeKind.LAYER
+
+
+def prefix_svg_ids(svg: str, prefix: str) -> str:
+	"""Prefix all IDs and references to them, to avoid collisions."""
+	id_attr = r"""(?<![\w:-])id\s*=\s*(["'])(.*?)\1"""
+	ids = {m.group(2) for m in re.finditer(id_attr, svg)}
+	if not ids:
+		return svg
+
+	svg = re.sub(
+		id_attr,
+		lambda m: f"id={m.group(1)}{prefix}{m.group(2)}{m.group(1)}",
+		svg,
+	)
+
+	def rewrite_url(m: re.Match[str]) -> str:
+		if m.group(2) not in ids:
+			return m.group(0)
+		return f"url({m.group(1)}#{prefix}{m.group(2)}{m.group(1)})"
+
+	svg = re.sub(r"""url\(\s*(["']?)#([^"')]+?)\1\s*\)""", rewrite_url, svg)
+
+	def rewrite_href(m: re.Match[str]) -> str:
+		if m.group(3) not in ids:
+			return m.group(0)
+		return f"{m.group(1)}={m.group(2)}#{prefix}{m.group(3)}{m.group(2)}"
+
+	svg = re.sub(
+		r"""(?<![\w:-])((?:xlink:)?href)\s*=\s*(["'])#([^"']+)\2""",
+		rewrite_href,
+		svg,
+	)
+	return svg
 
 
 class Location(Enum):
