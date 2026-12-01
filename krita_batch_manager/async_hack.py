@@ -16,7 +16,7 @@ def runner():
 	loop.run_forever()
 
 
-Thread(target=runner).start()
+Thread(target=runner, daemon=True).start()
 
 
 # Wrap any asyncio-enabled coroutine to run on the external thread.
