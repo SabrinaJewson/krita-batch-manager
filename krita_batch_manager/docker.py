@@ -536,6 +536,9 @@ class Widget(QWidget):
 
 		try:
 			for src_path in src_paths:
+				if src_path.suffix != ".kra":
+					continue
+
 				dst_path = Path(settings.export_path) / f"{src_path.stem}.{ext}"
 
 				try:
